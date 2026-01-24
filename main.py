@@ -1,137 +1,145 @@
 import telebot
 import random
+import io
+import os
 from telebot import types
-from io import BytesIO
 
-# API TOKEN
-API_TOKEN = '8338478408:AAEV3otptv8Udec344Pnj3n_57exdMy1KwU'
-bot = telebot.TeleBot(API_TOKEN)
+API_TOKEN = os.getenv("8338478408:AAEV3otptv8Udec344Pnj3n_57exdMy1KwU")
+bot = telebot.TeleBot(API_TOKEN, parse_mode="HTML")
 
-user_sessions = {}
+sessions = {}
 
-def get_combined_markup():
-    markup = types.InlineKeyboardMarkup(row_width=2)
-    btn_restart = types.InlineKeyboardButton("🔄 RESTART", callback_data="restart_only")
-    btn_clear = types.InlineKeyboardButton("🗑️ CLEAR CHAT", callback_data="clear_chat")
-    markup.add(btn_restart, btn_clear)
-    return markup
 
-def get_variant_choice_markup():
+
+def get_gmail_menu():
+    """Main menu with your specific button names"""
     markup = types.InlineKeyboardMarkup(row_width=1)
-    btn_user = types.InlineKeyboardButton("⭐ ONLY USERNAME ⭐", callback_data="path_username")
-    btn_full = types.InlineKeyboardButton("🏆 FULL GMAIL 🏆", callback_data="path_full")
-    markup.add(btn_user, btn_full)
+    markup.add(
+        types.InlineKeyboardButton("🚀 Gmail Generate 10K",
+                                   callback_data="gen_10k_file"),
+        types.InlineKeyboardButton("📧 Gmail Generate",
+                                   callback_data="gen_25_text"))
     return markup
 
-@bot.message_handler(commands=['start', 'help'])
-def handle_start(message):
-    welcome = (
-        "<b>🎉 EMAIL VARIANT BOT ACTIVE 🤖</b>\n\n"
-        "<b>💥 Created By @Lohit_69💎</b>\n\n"
-        "<b>📥 SEND AN EMAIL ADDRESS:</b>"
-    )
-    sent_msg = bot.send_message(message.chat.id, welcome, parse_mode="HTML", reply_markup=get_combined_markup())
-    user_sessions[message.chat.id] = {'msgs': [message.message_id, sent_msg.message_id]}
 
-@bot.callback_query_handler(func=lambda call: True)
-def handle_callbacks(call):
-    chat_id = call.message.chat.id
-    data = user_sessions.get(chat_id)
+def restart_markup():
+    markup = types.InlineKeyboardMarkup()
+    markup.add(
+        types.InlineKeyboardButton("🔄 New Email",
+                                   callback_data="back_to_main"))
+    return markup
 
-    if call.data == "restart_only":
-        bot.send_message(chat_id, "<b>🔄 READY! Send email.</b>", parse_mode="HTML", reply_markup=get_combined_markup())
 
-    elif call.data == "clear_chat":
-        if chat_id in user_sessions:
-            for msg_id in user_sessions[chat_id]['msgs']:
-                try: bot.delete_message(chat_id, msg_id)
-                except: pass
-            user_sessions[chat_id]['msgs'] = []
-        handle_start(call.message)
+# ---------- LOGIC ----------
 
-    # UPDATED: Now shows 5K, 10K, 15K, 20K for Username Only
-    elif call.data == "path_username":
-        if not data: return
-        local_part = data['email'].split("@")[0]
-        possible = 2 ** sum(1 for c in local_part if c.isalpha())
 
-        markup = types.InlineKeyboardMarkup(row_width=2)
-        btn5 = types.InlineKeyboardButton("📥 5K Mails 📥", callback_data="gen_5000_user")
-        btn10 = types.InlineKeyboardButton("📥 10K Mails 📥", callback_data="gen_10000_user")
-        btn15 = types.InlineKeyboardButton("📥 15K Mails 📥", callback_data="gen_15000_user")
-        btn20 = types.InlineKeyboardButton("📥 20K Mails 📥", callback_data="gen_20000_user")
-        markup.add(btn5, btn10, btn15, btn20)
+def generate_variants(email, count):
+    """Generates unique case variations for the username ONLY"""
+    try:
+        local, domain = email.split("@")
+        domain = domain.lower()  # Ensure domain is always lowercase
+        results = set()
 
-        bot.edit_message_text(f"<b>📊 MAX POSSIBLE (Username):</b> {possible:,}\n<b>CHOOSE QUANTITY:</b>", 
-                              chat_id, call.message.message_id, parse_mode="HTML", reply_markup=markup)
+        # Safety limit to avoid infinite loops
+        max_attempts = count * 25
+        attempts = 0
 
-    elif call.data == "path_full":
-        if not data: return
-        email = data['email']
-        possible = 2 ** sum(1 for c in email if c.isalpha())
+        while len(results) < count and attempts < max_attempts:
+            attempts += 1
+            # Randomize cases for local part (username) only
+            new_local = "".join(
+                random.choice([c.lower(), c.upper()]) if c.isalpha() else c
+                for c in local)
+            # Domain stays strictly as it was (lowercase)
+            results.add(f"{new_local}@{domain}")
 
-        markup = types.InlineKeyboardMarkup(row_width=2)
-        btn5 = types.InlineKeyboardButton("📥 5K Mails 📥", callback_data="gen_5000_full")
-        btn10 = types.InlineKeyboardButton("📥 10K Mails 📥", callback_data="gen_10000_full")
-        btn15 = types.InlineKeyboardButton("📥 15K Mails 📥", callback_data="gen_15000_full")
-        btn20 = types.InlineKeyboardButton("📥 20K Mails 📥", callback_data="gen_20000_full")
-        markup.add(btn5, btn10, btn15, btn20)
+        return list(results)
+    except Exception:
+        return []
 
-        bot.edit_message_text(f"<b>📊 MAX POSSIBLE (Full):</b> {possible:,}\n<b>CHOOSE QUANTITY:</b>", 
-                              chat_id, call.message.message_id, parse_mode="HTML", reply_markup=markup)
 
-    elif call.data.startswith("gen_"):
-        _, limit, mode = call.data.split("_")
-        process_generation(call.message, data['email'], int(limit), mode)
+# ---------- HANDLERS ----------
 
-@bot.message_handler(func=lambda message: True)
-def handle_email_input(message):
-    if message.text.startswith('/'): return
+
+@bot.message_handler(commands=['start'])
+def start_cmd(message):
+    welcome_text = ("🎉 <b>EMAIL VARIANT BOT ACTIVE</b> 🤖\n\n"
+                    "💥 <b>Created By</b> @Lohit_69💎\n\n"
+                    "📥 <b>SEND AN EMAIL ADDRESS:</b>")
+    bot.send_message(message.chat.id,
+                     welcome_text,
+                     reply_markup=types.ReplyKeyboardRemove())
+
+
+@bot.message_handler(func=lambda m: True)
+def email_input(message):
     email = message.text.strip()
     if "@" not in email:
-        bot.reply_to(message, "<b>❌ ERROR: Invalid email.</b>")
+        bot.reply_to(message,
+                     "❌ <b>Invalid format!</b> Please send a valid email.")
         return
 
-    if message.chat.id not in user_sessions:
-        user_sessions[message.chat.id] = {'msgs': []}
+    sessions[message.chat.id] = email
+    bot.send_message(message.chat.id,
+                     "👇 <b>Select your generation mode:</b>",
+                     reply_markup=get_gmail_menu())
 
-    user_sessions[message.chat.id]['email'] = email
 
-    calc_text = "<b>👇 CHOOSE YOUR VARIANT STYLE:</b>"
-    calc_msg = bot.reply_to(message, calc_text, parse_mode="HTML", reply_markup=get_variant_choice_markup())
-    user_sessions[message.chat.id]['msgs'].extend([message.message_id, calc_msg.message_id])
+@bot.callback_query_handler(func=lambda c: True)
+def handle_actions(call):
+    chat_id = call.message.chat.id
+    email = sessions.get(chat_id)
 
-def process_generation(message, email, limit, mode):
-    try:
-        local_part, domain = email.split("@")
-        variants = set()
+    if call.data == "back_to_main":
+        bot.edit_message_text("📥 <b>SEND AN EMAIL ADDRESS:</b>", chat_id,
+                              call.message.message_id)
+        return
 
-        test_str = local_part if mode == "user" else email
-        max_possible = 2 ** sum(1 for c in test_str if c.isalpha())
-        actual_limit = min(limit, max_possible)
+    if not email:
+        bot.answer_callback_query(call.id,
+                                  "Session expired. Send email again.",
+                                  show_alert=True)
+        return
 
-        while len(variants) < actual_limit:
-            new_local = ''.join(random.choice([c.lower(), c.upper()]) if c.isalpha() else c for c in local_part)
-            if mode == "full":
-                new_domain = ''.join(random.choice([c.lower(), c.upper()]) if c.isalpha() else c for c in domain)
-                variants.add(f"{new_local}@{new_domain}")
-            else:
-                variants.add(f"{new_local}@{domain.lower()}")
+    # 1. Gmail Generate (25 Variants - Text Output)
+    if call.data == "gen_25_text":
+        bot.answer_callback_query(call.id, "Generating 25 variants...")
+        variants = generate_variants(email, 25)
 
-        output_data = "\n".join(sorted(list(variants)))
-        bio = BytesIO(output_data.encode('utf-8'))
-        bio.name = f"{mode}_results.txt"
+        # FIXED: Removed 'f' prefix from string without placeholders to fix diagnostics
+        res_text = "✅ <b>Generated 25 Variants:</b>\n\n"
+        for mail in variants:
+            res_text += f"<code>{mail}</code>\n"
 
-        bot.send_document(
-            message.chat.id, 
-            bio, 
-            caption=f"<b>✅ {len(variants):,} {mode.upper()} Variants Generated.</b>",
-            parse_mode="HTML",
-            reply_markup=get_combined_markup()
+        res_text += "\n<i>💡 Tap any email to copy it individually!</i>"
+        bot.send_message(chat_id, res_text, reply_markup=restart_markup())
+
+    # 2. Gmail Generate 10K (10,000 Variants - File Output)
+    elif call.data == "gen_10k_file":
+        bot.answer_callback_query(call.id, "Preparing 10K file...")
+
+        status_msg = bot.send_message(
+            chat_id,
+            "⏳ <b>Generating 10,000 variations...</b>\n<i>This may take a few seconds.</i>"
         )
 
-    except Exception as e:
-        bot.send_message(message.chat.id, f"<b>❌ ERROR:</b> {e}")
+        variants = generate_variants(email, 10000)
+
+        file_buffer = io.BytesIO("\n".join(variants).encode('utf-8'))
+        file_buffer.name = f"10k_variants_{email.split('@')[0]}.txt"
+
+        bot.delete_message(chat_id, status_msg.message_id)
+        bot.send_document(
+            chat_id,
+            file_buffer,
+            caption=
+            f"📦 <b>10K Bulk Complete</b>\n🎯 <b>Target:</b> {email}\n💎 <b>By:</b> @Lohit_69",
+            reply_markup=restart_markup())
+
+
+# ---------- RUN ----------
 
 if __name__ == "__main__":
-    bot.infinity_polling(skip_pending=True)
+    print("Bot is active and running...")
+    # infinity_polling is better for Railway/Server stability
+    bot.infinity_polling()
